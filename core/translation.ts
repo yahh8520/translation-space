@@ -177,12 +177,17 @@ function aiMessages(engine: EngineConfig, request: TranslationRequest, source: L
 export async function translateText(engine: EngineConfig, request: TranslationRequest, signal?: AbortSignal, fetcher: Fetcher = fetch): Promise<TranslationResult> {
   if (typeof request?.text !== 'string' || !request.text.trim()) throw new TranslationError('VALIDATION', '请先输入需要翻译的文本。')
   if ([...request.text].length > MAX_TEXT_LENGTH) throw new TranslationError('VALIDATION', `单次最多翻译 ${MAX_TEXT_LENGTH.toLocaleString('en-US')} 个字符，请分段输入。`)
+  /**
+   * 下划线作为词分隔符处理，避免英文单词粘连；仅修改发送文本，原始输入和长度校验保持不变。
+   */
+  const text = request.text.replace(/_+/g, ' ')
+  if (!text.trim()) throw new TranslationError('VALIDATION', '请先输入需要翻译的文本。')
   if (!['auto', 'zh', 'en'].includes(request.source) || !['standard', 'detailed'].includes(request.mode)) throw new TranslationError('VALIDATION', '翻译方向或模式无效。')
   if (!engine || typeof engine.endpoint !== 'string') throw new TranslationError('VALIDATION', '翻译引擎配置无效。')
   const url = resolveEndpoint(engine)
   if (['microsoft', 'google', 'openai'].includes(engine.provider) && !engine.apiKey?.trim()) throw new TranslationError('AUTH', '请先在配置中填写此引擎的 API 密钥。')
   if (engine.provider === 'openai' && !engine.model?.trim()) throw new TranslationError('VALIDATION', '请填写 AI 模型名称。')
-  const source: Language = request.source === 'auto' ? detectLanguage(request.text) : request.source
+  const source: Language = request.source === 'auto' ? detectLanguage(text) : request.source
   const target: Language = source === 'zh' ? 'en' : 'zh'
   const base = { source, target, engineName: engine.name }
   const controller = new AbortController()
@@ -195,7 +200,7 @@ export async function translateText(engine: EngineConfig, request: TranslationRe
   try {
     switch (engine.provider) {
       case 'mymemory': {
-        const segments = request.text.split(/(\r\n|\n|\r)/)
+        const segments = text.split(/(\r\n|\n|\r)/)
         const translated: string[] = []
         // 按原始换行分段，空白独立保留；远程请求串行执行，防止公共额度被并发消耗。
         for (const segment of segments) {
@@ -227,7 +232,7 @@ export async function translateText(engine: EngineConfig, request: TranslationRe
         url.searchParams.set('to', target === 'zh' ? 'zh-Hans' : 'en')
         const data = await requestJson(fetcher, url, {
           method: 'POST', headers: { ...jsonHeaders, 'Ocp-Apim-Subscription-Key': engine.apiKey!.trim(), ...(engine.region?.trim() ? { 'Ocp-Apim-Subscription-Region': engine.region.trim() } : {}) },
-          body: JSON.stringify([{ Text: request.text }]),
+          body: JSON.stringify([{ Text: text }]),
         }, controller.signal)
         if (object(data).error) throw new TranslationError('PROVIDER', '微软翻译未能完成请求，请检查区域、权限和服务配置。')
         const first = object(Array.isArray(data) ? data[0] : null)
@@ -238,7 +243,7 @@ export async function translateText(engine: EngineConfig, request: TranslationRe
         // Basic v2 使用 API key；放入请求头以减少凭据出现在 URL 与代理访问日志中的机会。
         const data = object(await requestJson(fetcher, url, {
           method: 'POST', headers: { ...jsonHeaders, 'X-Goog-Api-Key': engine.apiKey!.trim() },
-          body: JSON.stringify({ q: request.text, source, target, format: 'text' }),
+          body: JSON.stringify({ q: text, source, target, format: 'text' }),
         }, controller.signal))
         if (data.error) throw new TranslationError('PROVIDER', 'Google 翻译未能完成请求，请检查服务权限和 API 配置。')
         const translations = object(data.data).translations
@@ -247,7 +252,7 @@ export async function translateText(engine: EngineConfig, request: TranslationRe
       case 'libretranslate': {
         const data = object(await requestJson(fetcher, url, {
           method: 'POST', headers: jsonHeaders,
-          body: JSON.stringify({ q: request.text, source, target, format: 'text', ...(engine.apiKey?.trim() ? { api_key: engine.apiKey.trim() } : {}) }),
+          body: JSON.stringify({ q: text, source, target, format: 'text', ...(engine.apiKey?.trim() ? { api_key: engine.apiKey.trim() } : {}) }),
         }, controller.signal))
         if (data.error) throw new TranslationError('PROVIDER', 'LibreTranslate 未能完成请求，请检查服务可用性和 API 配置。')
         return { ...base, translations: [requireTranslation(data.translatedText)] }
@@ -255,7 +260,7 @@ export async function translateText(engine: EngineConfig, request: TranslationRe
       case 'openai': {
         const data = object(await requestJson(fetcher, url, {
           method: 'POST', headers: { ...jsonHeaders, Authorization: `Bearer ${engine.apiKey!.trim()}` },
-          body: JSON.stringify({ model: engine.model!.trim(), stream: false, messages: aiMessages(engine, request, source, target) }),
+          body: JSON.stringify({ model: engine.model!.trim(), stream: false, messages: aiMessages(engine, { ...request, text }, source, target) }),
         }, controller.signal))
         if (data.error) throw new TranslationError('PROVIDER', 'AI 服务未能完成请求，请检查模型名称、权限和兼容接口。')
         const choice = object(Array.isArray(data.choices) ? data.choices[0] : null)

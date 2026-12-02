@@ -192,3 +192,40 @@ test('空白输入、超长输入和缺失模型阻止远程调用', async () =>
   await assert.rejects(translateText(engine, { ...request, text: 'a'.repeat(10_001) }), { code: 'VALIDATION' })
   await assert.rejects(translateText({ ...engine, provider: 'openai', apiKey: 'test-secret' }, request), { code: 'VALIDATION' })
 })
+
+test('所有引擎发送前将连续下划线作为分词空格，保留原始请求和换行', async context => {
+  const cases = [
+    { provider: 'mymemory', response: { responseData: { translatedText: '你好' } } },
+    { provider: 'microsoft', response: [{ translations: [{ text: '你好' }] }] },
+    { provider: 'google', response: { data: { translations: [{ translatedText: '你好' }] } } },
+    { provider: 'libretranslate', response: { translatedText: '你好' } },
+    { provider: 'openai', response: { choices: [{ message: { content: '{"translations":["你好"]}' } }] } },
+  ] as const
+  for (const item of cases) {
+    await context.test(item.provider, async () => {
+      const input = Object.freeze({ ...request, text: 'hello___world\r\n  foo_bar\t' })
+      const texts: string[] = []
+      const configuredEngine: EngineConfig = { ...engine, provider: item.provider, endpoint: 'https://example.com', apiKey: 'test-secret', model: 'test-model' }
+      await translateText(configuredEngine, input, undefined, fakeFetch(item.response, 200, (url, init) => {
+        if (item.provider === 'mymemory') {
+          texts.push(url.searchParams.get('q')!)
+          return
+        }
+        const payload = JSON.parse(String(init?.body))
+        texts.push(item.provider === 'microsoft' ? payload[0].Text
+          : item.provider === 'openai' ? JSON.parse(payload.messages[1].content).text : payload.q)
+      }))
+      assert.deepEqual(texts, item.provider === 'mymemory' ? ['hello world', 'foo bar'] : ['hello world\r\n  foo bar\t'])
+      assert.equal(input.text, 'hello___world\r\n  foo_bar\t')
+    })
+  }
+})
+
+test('仅含下划线的输入不请求服务，长度限制仍按原文计算', async () => {
+  let calls = 0
+  const fetcher = fakeFetch({ responseData: { translatedText: '你好' } }, 200, () => { calls++ })
+  for (const text of ['___', ' _ \n__\t', 'a' + '_'.repeat(10_000)]) {
+    await assert.rejects(translateText(engine, { ...request, text }, undefined, fetcher), { code: 'VALIDATION' })
+  }
+  assert.equal(calls, 0)
+})

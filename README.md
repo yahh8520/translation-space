@@ -46,18 +46,43 @@
 | macOS | Apple Silicon / arm64 | `.dmg` |
 | Windows | x64 | `.exe`，NSIS 安装程序 |
 
-当前版本为 **0.2.0**，使用 Electron 构建。安装包体积优化暂缓，当前版本不以 30–60 MB 为交付指标。
+当前版本为 **0.2.1**，使用 Electron 构建。安装包体积优化暂缓，当前版本不以 30–60 MB 为交付指标。
 
 ## 下载安装
 
-在 [GitHub Release](https://github.com/yahh8520/translation-space/releases/tag/v0.2.0) 下载对应平台的安装包：
+在 [最新发布页](https://github.com/yahh8520/translation-space/releases/latest) 下载对应平台的安装包，或使用下方 **0.2.1** 的固定版本链接：
 
-| 平台 | 0.2.0 安装包 |
+| 平台 | 0.2.1 安装包 |
 | --- | --- |
-| macOS Apple Silicon | [下载 DMG](https://github.com/yahh8520/translation-space/releases/download/v0.2.0/translation-space-0.2.0-mac-arm64.dmg) |
-| Windows x64 | [下载安装程序](https://github.com/yahh8520/translation-space/releases/download/v0.2.0/translation-space-0.2.0-win-x64.exe) |
+| macOS Apple Silicon | [下载 DMG](https://github.com/yahh8520/translation-space/releases/download/v0.2.1/translation-space-0.2.1-mac-arm64.dmg) |
+| Windows x64 | [下载安装程序](https://github.com/yahh8520/translation-space/releases/download/v0.2.1/translation-space-0.2.1-win-x64.exe) |
 
-当前安装包未签名，macOS 尚未公证，系统可能显示安全提示。发布页同时提供 SHA-256 校验文件。
+### 安装与升级
+
+- **macOS Apple Silicon**：打开 `.dmg`，将 `translation-space.app` 拖入「应用程序」，然后启动。升级前先从菜单栏退出旧版本，再替换应用。
+- **Windows x64**：运行 `.exe` 安装程序，按提示选择安装位置。升级前先从托盘退出旧版本，再运行新版安装程序。
+- 升级继续使用原有本地配置，无需重新添加引擎。请勿将个人配置文件或 API 密钥上传到 GitHub。
+
+当前安装包未签名，macOS 尚未公证，系统可能显示安全提示。确认安装包来自本仓库发布页后，macOS 可在「系统设置 → 隐私与安全性」中选择「仍要打开」；Windows 可查看安全提示中的发布来源，再决定是否继续安装。
+
+发布页同时提供 `SHA256SUMS.txt`。下载后可计算安装包 SHA-256，并与文件中对应条目比较：
+
+```sh
+# macOS
+shasum -a 256 translation-space-0.2.1-mac-arm64.dmg
+```
+
+```powershell
+# Windows PowerShell
+Get-FileHash .\translation-space-0.2.1-win-x64.exe -Algorithm SHA256
+```
+
+### 0.2.1 更新内容
+
+- 修复含下划线的文本未按词拆分后发送的问题，普通翻译和 AI 翻译均适用。
+- 连续下划线统一视为一个词间空格；输入框原文、换行和已有缩进保持不变。
+- 仅含下划线或空白的文本会提示补充内容，不发起翻译请求。
+- 补充各引擎请求、原文保留及输入长度上限的回归测试。
 
 ## 开始使用
 
@@ -73,10 +98,23 @@
 
 - `⌘ + Enter`（macOS）或 `Ctrl + Enter`（Windows）：立即翻译。
 - 连续输入会重新计时，避免每次按键都发出请求。
+- 翻译前自动将连续下划线视为词间空格，例如 `hello_world` 按 `hello world` 翻译；输入框中的原文保持不变。
 - 修改原文、翻译方向或引擎后，旧请求会失效，迟到的响应不会覆盖当前结果。
 - 取消后，相同文本不会自动重启；可以修改文本或手动再次翻译。
 - 隐藏卡片时暂停自动请求，恢复显示后可继续处理未完成的输入。
 - 服务调用失败时显示错误，不会无限自动重试，也不会自动切换到其他付费引擎。
+
+### 下划线文本
+
+从代码、字段名或文件名中复制的文本可能含有下划线。应用在发送翻译请求前将连续 `_` 转为空格，让服务按自然语言词组翻译：
+
+| 输入框原文 | 发送给翻译引擎的文本 |
+| --- | --- |
+| `hello_world` | `hello world` |
+| `user___display_name` | `user display name` |
+| `订单_状态` | `订单 状态` |
+
+这项处理适用于自动翻译和手动翻译，标准与迷你卡片均生效。原文中的换行保留，单次 10,000 字符的限制仍按处理前的原文计算。当前只处理半角下划线 `_`，不会拆分驼峰命名或替换其他标点。
 
 ## 翻译引擎配置
 
@@ -203,6 +241,7 @@ translation-space/
 | 问题 | 处理方式 |
 | --- | --- |
 | 公共服务无法翻译或达到限额 | 检查网络，稍后重试，或手动切换自定义引擎 |
+| 含下划线的文本译法不符合预期 | 0.2.1 起自动将 `_` 作为词间空格；仍可手动调整原文或切换引擎 |
 | AI 连接失败 | 检查端点是否为 API 地址、密钥是否有效、模型 ID 是否受支持 |
 | 短词或中英混合文本识别错误 | 展开标准卡片，手动选择翻译方向 |
 | 取消后没有继续自动翻译 | 属于预期行为，修改原文或手动再次翻译即可 |
